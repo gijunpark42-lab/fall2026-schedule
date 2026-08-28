@@ -50,6 +50,20 @@
   .nowline{position:absolute;left:0;right:0;border-top:2px solid #f59e0b;z-index:3}
   footer{padding:14px 18px;color:var(--muted);font-size:12px}
   .corner{background:var(--card);position:sticky;top:0}
+  .ev.exam, .chip.exam, .chip.quiz{cursor:pointer}
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;z-index:50;padding:16px}
+  .modal.open{display:flex}
+  .panel{background:var(--card);color:var(--text);border-radius:12px;max-width:720px;width:100%;max-height:90vh;overflow:auto;padding:18px 20px;box-shadow:0 10px 40px rgba(0,0,0,.3)}
+  .panel h2{margin:0 0 12px;font-size:17px;display:flex;align-items:center}
+  .panel h2 button{margin-left:auto}
+  .panel h3{font-size:14px;margin:14px 0 6px;padding-left:8px;border-left:4px solid}
+  .panel table{width:100%;border-collapse:collapse;font-size:13px}
+  .panel td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  .panel td:first-child{white-space:nowrap;color:var(--muted);width:120px}
+  .panel tr.past{opacity:.45}
+  .panel tr.hi{background:var(--today)}
+  .tag{font-size:11px;padding:1px 6px;border-radius:4px;margin-left:6px}
+  .tag.exam{background:#fee2e2;color:#7f1d1d} .tag.quiz{background:var(--bg);color:var(--muted)}
 </style>
 </head>
 <body>
@@ -60,11 +74,13 @@
     <button id="prev">‹ 이전 주</button>
     <button id="today">오늘</button>
     <button id="next">다음 주 ›</button>
+    <button id="examsBtn">시험 일정</button>
   </div>
 </header>
 <div class="legend" id="legend"></div>
 <div class="wrap"><div class="grid" id="grid"></div></div>
 <footer id="foot"></footer>
+<div class="modal" id="modal"><div class="panel"><h2>전체 학기 시험 · 퀴즈 <button id="closeBtn">닫기</button></h2><div id="modalBody"></div></div></div>
 
 <script src="data.js"></script>
 <script>
@@ -141,6 +157,7 @@
         box.style.background=S.courses[e.course].color;
         box.innerHTML=`<b>${e.title}</b><div class="loc">${fmt12(e.start)}–${fmt12(e.end)}${e.location?' · '+e.location:''}</div>`;
         box.title=`${e.title}\n${fmt12(e.start)}–${fmt12(e.end)}${e.location?'\n'+e.location:''}`;
+        if(e.exam) box.onclick=()=>openExams(e.course,e.title);
         col.appendChild(box);
       });
       if(isToday){ const n=new Date(); const m=n.getHours()*60+n.getMinutes(); if(m>=START_H*60&&m<=END_H*60){ const nl=el('div','nowline'); nl.style.top=((m-START_H*60)/60*PX)+'px'; col.appendChild(nl);} }
@@ -160,7 +177,31 @@
     return out;
   }
   function el(t,c){ const x=document.createElement(t); if(c) x.className=c; return x; }
-  function chip(kind,html,course){ const c=el('div','chip '+kind); c.innerHTML=html; if(course&&kind!=='exam') c.style.borderColor=S.courses[course].color; return c; }
+  function chip(kind,html,course){ const c=el('div','chip '+kind); c.innerHTML=html; if(course&&kind!=='exam') c.style.borderColor=S.courses[course].color; if(kind==='exam'||kind==='quiz') c.onclick=()=>openExams(course,html); return c; }
+
+  function openExams(course,label){
+    const today=iso(new Date());
+    const items=[
+      ...S.exams.map(e=>({...e,kind:'exam',when:`${fmt12(e.start)}–${fmt12(e.end)}`,key:e.date})),
+      ...S.ranges.map(r=>({...r,kind:'exam',date:r.from?(r.from===r.to?r.from:`${r.from} ~ ${r.to}`):'날짜 미정',when:'',key:r.from||'9999'})),
+      ...S.quizzes.map(q=>({...q,kind:'quiz',when:q.start?fmt12(q.start):'',key:q.date})),
+    ].sort((a,b)=>a.key.localeCompare(b.key));
+    const order=['61A','61B','126','113']; if(course){ order.splice(order.indexOf(course),1); order.unshift(course); }
+    const strip=h=>h.replace(/<[^>]+>/g,'');
+    document.getElementById('modalBody').innerHTML=order.map(k=>{
+      const c=S.courses[k]; const rows=items.filter(i=>i.course===k);
+      return `<h3 style="border-color:${c.color}">${c.name}</h3><table>`+rows.map(i=>{
+        const past=i.key<today, hi=label&&strip(label).includes(i.title)&&i.course===course;
+        return `<tr class="${past?'past':''}${hi?' hi':''}"><td>${i.date}</td><td>${i.title}<span class="tag ${i.kind}">${i.kind==='exam'?'시험':'퀴즈'}</span></td><td>${i.when}${i.location?' · '+i.location:''}</td></tr>`;
+      }).join('')+'</table>';
+    }).join('');
+    document.getElementById('modal').classList.add('open');
+  }
+  const closeModal=()=>document.getElementById('modal').classList.remove('open');
+  document.getElementById('examsBtn').onclick=()=>openExams(null,'');
+  document.getElementById('closeBtn').onclick=closeModal;
+  document.getElementById('modal').onclick=e=>{ if(e.target.id==='modal') closeModal(); };
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
 
   document.getElementById('prev').onclick=()=>{weekStart.setDate(weekStart.getDate()-7);render();};
   document.getElementById('next').onclick=()=>{weekStart.setDate(weekStart.getDate()+7);render();};
