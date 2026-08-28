@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fall 2026 Weekly</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#ffffff; --line:#e5e7eb; --text:#111827; --muted:#6b7280;
+    --today:#fff7d6; --hol:#fee2e2; --exam:#dc2626;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#0f1115; --card:#171a21; --line:#2a2f3a; --text:#e5e7eb; --muted:#9ca3af; --today:#2a2a1a; --hol:#3a1d1d; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans KR",sans-serif}
+  header{display:flex;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid var(--line);background:var(--card);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;font-weight:700}
+  header .range{color:var(--muted);font-size:14px}
+  .nav{margin-left:auto;display:flex;gap:6px}
+  button{border:1px solid var(--line);background:var(--card);color:var(--text);padding:6px 12px;border-radius:8px;cursor:pointer;font-size:13px}
+  button:hover{background:var(--bg)}
+  .legend{display:flex;gap:10px;flex-wrap:wrap;padding:8px 18px;font-size:12px;color:var(--muted)}
+  .legend span{display:inline-flex;align-items:center;gap:5px}
+  .legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+  .wrap{overflow-x:auto}
+  .grid{display:grid;grid-template-columns:52px repeat(7,minmax(150px,1fr));min-width:1100px}
+  .cell{border-left:1px solid var(--line);border-bottom:1px solid var(--line)}
+  .dayhead{padding:8px 8px 4px;text-align:center;background:var(--card);position:sticky;top:0}
+  .dayhead .dow{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+  .dayhead .dnum{font-size:20px;font-weight:700}
+  .dayhead.today .dnum{background:#f59e0b;color:#fff;border-radius:999px;display:inline-block;padding:0 10px}
+  .allday{padding:6px;min-height:44px;display:flex;flex-direction:column;gap:4px;background:var(--card)}
+  .today .allday, .today.timecol{background:var(--today)}
+  .hol{background:var(--hol)}
+  .chip{font-size:12px;padding:4px 7px;border-radius:6px;border-left:4px solid;background:var(--bg);line-height:1.25}
+  .chip b{font-weight:700}
+  .chip .t{color:var(--muted);font-size:11px}
+  .chip.exam{background:#fee2e2;border-color:var(--exam);color:#7f1d1d}
+  @media (prefers-color-scheme: dark){ .chip.exam{background:#3a1d1d;color:#fecaca} }
+  .chip.proj{font-weight:600}
+  .chip.holi{border-color:#dc2626;background:transparent;color:#b91c1c}
+  .timecol{position:relative;height:calc(var(--h) + 14px)}
+  .tlabel{font-size:11px;color:var(--muted);text-align:right;padding-right:6px;position:absolute;right:0;transform:translateY(-6px)}
+  .hline{position:absolute;left:0;right:0;border-top:1px solid var(--line)}
+  .ev{position:absolute;border-radius:6px;padding:4px 6px;font-size:12px;color:#fff;overflow:hidden;border:1px solid rgba(0,0,0,.15)}
+  .ev b{display:block;font-size:12px}
+  .ev .loc{font-size:10.5px;opacity:.9;white-space:normal}
+  .ev.exam{background:var(--exam)!important;outline:2px solid #fca5a5}
+  .nowline{position:absolute;left:0;right:0;border-top:2px solid #f59e0b;z-index:3}
+  footer{padding:14px 18px;color:var(--muted);font-size:12px}
+  .corner{background:var(--card);position:sticky;top:0}
+</style>
+</head>
+<body>
+<header>
+  <h1>Fall 2026</h1>
+  <span class="range" id="range"></span>
+  <div class="nav">
+    <button id="prev">‹ 이전 주</button>
+    <button id="today">오늘</button>
+    <button id="next">다음 주 ›</button>
+  </div>
+</header>
+<div class="legend" id="legend"></div>
+<div class="wrap"><div class="grid" id="grid"></div></div>
+<footer id="foot"></footer>
+
+<script src="data.js"></script>
+<script>
+(function(){
+  const S = window.SCHEDULE;
+  const START_H = 8, END_H = 23, PX = 44; // px per hour
+  const H = (END_H-START_H)*PX;
+  const pad = n => String(n).padStart(2,'0');
+  const iso = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  const parse = s => { const [y,m,d]=s.split('-').map(Number); return new Date(y,m-1,d); };
+  const mins = t => { const [h,m]=t.split(':').map(Number); return h*60+m; };
+  const fmt12 = t => { let [h,m]=t.split(':').map(Number); const ap=h>=12?'PM':'AM'; h=h%12||12; return `${h}:${pad(m)}${ap}`; };
+  const DOW = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  const KO  = ['일','월','화','수','목','금','토'];
+
+  function monday(d){ const x=new Date(d); const k=(x.getDay()+6)%7; x.setDate(x.getDate()-k); x.setHours(0,0,0,0); return x; }
+  let weekStart = monday(new Date());
+  const semStart = parse(S.semester.start), semEnd = parse(S.semester.end);
+  if (weekStart > semEnd) weekStart = monday(semEnd);
+  if (new Date() < semStart) weekStart = monday(semStart);
+
+  const legend = document.getElementById('legend');
+  legend.innerHTML = ['61A','61B','126','113'].map(k=>S.courses[k]).map(c=>`<span><i style="background:${c.color}"></i>${c.name}</span>`).join('')
+    + `<span><i style="background:var(--exam)"></i>시험</span>`;
+
+  function render(){
+    const days=[]; for(let i=0;i<7;i++){ const d=new Date(weekStart); d.setDate(d.getDate()+i); days.push(d); }
+    const todayIso = iso(new Date());
+    document.getElementById('range').textContent =
+      `${days[0].getMonth()+1}/${days[0].getDate()} – ${days[6].getMonth()+1}/${days[6].getDate()}, 2026`;
+
+    const g=document.getElementById('grid'); g.innerHTML='';
+    // header row
+    g.appendChild(el('div','corner'));
+    days.forEach(d=>{
+      const h=el('div','cell dayhead'+(iso(d)===todayIso?' today':''));
+      h.innerHTML=`<div class="dow">${DOW[d.getDay()]} (${KO[d.getDay()]})</div><div class="dnum">${d.getMonth()+1}/${d.getDate()}</div>`;
+      g.appendChild(h);
+    });
+    // all-day row
+    const lab=el('div','cell'); lab.style.fontSize='11px'; lab.style.color='var(--muted)'; lab.style.padding='6px 4px'; lab.textContent='마감·퀴즈'; g.appendChild(lab);
+    days.forEach(d=>{
+      const ds=iso(d); const isToday=ds===todayIso;
+      const hol=S.holidays.find(h=>h.date===ds);
+      const c=el('div','cell'+(isToday?' today':'')+(hol?' hol':''));
+      const box=el('div','allday'); c.appendChild(box);
+      if(hol) box.appendChild(chip('holi', `<b>${hol.label}</b>`));
+      S.ranges.filter(r=>r.from&&ds>=r.from&&ds<=r.to).forEach(r=>box.appendChild(chip('exam',`<b>${S.courses[r.course].name}</b> ${r.title}`,r.course)));
+      S.quizzes.filter(q=>q.date===ds).forEach(q=>box.appendChild(chip('quiz',`<b>${S.courses[q.course].name}</b> ${q.title}${q.start?` <span class="t">${fmt12(q.start)}</span>`:''}`,q.course)));
+      S.deadlines.filter(x=>x.date===ds).sort((a,b)=>mins(a.time)-mins(b.time)).forEach(x=>
+        box.appendChild(chip(x.kind||'hw',`<b>${S.courses[x.course].name}</b> ${x.title} <span class="t">due ${fmt12(x.time)}</span>`,x.course)));
+      g.appendChild(c);
+    });
+    // time grid
+    const tc=el('div','cell timecol'); tc.style.setProperty('--h',H+'px'); tc.style.borderLeft='none';
+    for(let h=START_H;h<=END_H;h++){ const l=el('div','tlabel'); l.style.top=((h-START_H)*PX)+'px'; l.textContent=fmt12(`${h}:00`).replace(':00',''); tc.appendChild(l); }
+    g.appendChild(tc);
+    days.forEach(d=>{
+      const ds=iso(d); const isToday=ds===todayIso;
+      const col=el('div','cell timecol'+(isToday?' today':'')); col.style.setProperty('--h',H+'px');
+      for(let h=START_H;h<=END_H;h++){ const l=el('div','hline'); l.style.top=((h-START_H)*PX)+'px'; col.appendChild(l); }
+      const evs=[];
+      const hol=S.holidays.some(h=>h.date===ds);
+      const inTerm = ds>=S.semester.start && ds<=S.lectureEnd && !hol;
+      if(inTerm) S.weekly.filter(w=>w.days.includes(d.getDay()))
+        .filter(w=>!S.noClass.some(n=>n.date===ds&&n.course===w.course&&n.type===w.type))
+        .forEach(w=>evs.push({...w,title:`${S.courses[w.course].name} ${w.type.toUpperCase()}`}));
+      S.exams.filter(e=>e.date===ds).forEach(e=>evs.push({...e,title:`${S.courses[e.course].name} ${e.title}`,exam:true}));
+      layout(evs).forEach(e=>{
+        const box=el('div','ev'+(e.exam?' exam':''));
+        const top=(mins(e.start)-START_H*60)/60*PX, h=(mins(e.end)-mins(e.start))/60*PX;
+        box.style.top=top+'px'; box.style.height=Math.max(h-2,20)+'px';
+        box.style.left=`calc(${e.col/e.cols*100}% + 2px)`; box.style.width=`calc(${100/e.cols}% - 4px)`;
+        box.style.background=S.courses[e.course].color;
+        box.innerHTML=`<b>${e.title}</b><div class="loc">${fmt12(e.start)}–${fmt12(e.end)}${e.location?' · '+e.location:''}</div>`;
+        box.title=`${e.title}\n${fmt12(e.start)}–${fmt12(e.end)}${e.location?'\n'+e.location:''}`;
+        col.appendChild(box);
+      });
+      if(isToday){ const n=new Date(); const m=n.getHours()*60+n.getMinutes(); if(m>=START_H*60&&m<=END_H*60){ const nl=el('div','nowline'); nl.style.top=((m-START_H*60)/60*PX)+'px'; col.appendChild(nl);} }
+      g.appendChild(col);
+    });
+    const pending=S.ranges.filter(r=>!r.from).map(r=>`${S.courses[r.course].name} ${r.title}`);
+    document.getElementById('foot').textContent = '장소는 공지된 것만 표시. ' + (pending.length?'미정: '+pending.join(', ')+'. ':'') + 'data.js 수정하면 반영됨.';
+  }
+  // simple overlap layout: assign columns to overlapping events
+  function layout(evs){
+    evs.sort((a,b)=>mins(a.start)-mins(b.start));
+    const groups=[]; let cur=[], curEnd=-1;
+    evs.forEach(e=>{ const s=mins(e.start), en=mins(e.end); if(cur.length&&s>=curEnd){groups.push(cur);cur=[];curEnd=-1;} cur.push(e); curEnd=Math.max(curEnd,en); });
+    if(cur.length) groups.push(cur);
+    const out=[];
+    groups.forEach(gr=>{ const cols=[]; gr.forEach(e=>{ let c=0; while(cols[c]&&mins(e.start)<cols[c]) c++; cols[c]=mins(e.end); e.col=c; }); gr.forEach(e=>{e.cols=cols.length; out.push(e);}); });
+    return out;
+  }
+  function el(t,c){ const x=document.createElement(t); if(c) x.className=c; return x; }
+  function chip(kind,html,course){ const c=el('div','chip '+kind); c.innerHTML=html; if(course&&kind!=='exam') c.style.borderColor=S.courses[course].color; return c; }
+
+  document.getElementById('prev').onclick=()=>{weekStart.setDate(weekStart.getDate()-7);render();};
+  document.getElementById('next').onclick=()=>{weekStart.setDate(weekStart.getDate()+7);render();};
+  document.getElementById('today').onclick=()=>{weekStart=monday(new Date());render();};
+  render();
+  setInterval(render, 60*1000);
+})();
+</script>
+</body>
+</html>
