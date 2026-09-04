@@ -64,6 +64,19 @@
   .panel tr.hi{background:var(--today)}
   .tag{font-size:11px;padding:1px 6px;border-radius:4px;margin-left:6px}
   .tag.exam{background:#fee2e2;color:#7f1d1d} .tag.quiz{background:var(--bg);color:var(--muted)}
+  .del{display:none;position:absolute;top:1px;right:3px;font-size:13px;line-height:1;cursor:pointer;opacity:.85;padding:0 3px;border-radius:4px;background:rgba(0,0,0,.35);color:#fff}
+  body.edit .del{display:inline-block}
+  body.edit .chip{position:relative;padding-right:20px}
+  body.edit .ev{padding-right:18px}
+  body.edit .chip .del{background:transparent;color:var(--muted);top:2px}
+  #editBtn.on{background:#f59e0b;color:#fff;border-color:#f59e0b}
+  .form{display:grid;grid-template-columns:90px 1fr;gap:8px 10px;align-items:center;font-size:13px}
+  .form input,.form select{border:1px solid var(--line);background:var(--bg);color:var(--text);padding:6px 8px;border-radius:6px;font-size:13px;width:100%}
+  .form .days label{margin-right:8px;white-space:nowrap}
+  .form .row{display:flex;gap:8px}
+  .form .actions{grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;margin-top:6px}
+  .form .actions .primary{background:#2563eb;color:#fff;border-color:#2563eb}
+  .hint{color:var(--muted);font-size:12px;margin:0 0 12px}
 </style>
 </head>
 <body>
@@ -75,17 +88,42 @@
     <button id="today">오늘</button>
     <button id="next">다음 주 ›</button>
     <button id="examsBtn">시험 일정</button>
+    <button id="editBtn">편집</button>
+    <button id="addBtn">+ 추가</button>
   </div>
 </header>
 <div class="legend" id="legend"></div>
 <div class="wrap"><div class="grid" id="grid"></div></div>
 <footer id="foot"></footer>
 <div class="modal" id="modal"><div class="panel"><h2>전체 학기 시험 · 퀴즈 <button id="closeBtn">닫기</button></h2><div id="modalBody"></div></div></div>
+<div class="modal" id="editModal"><div class="panel" style="max-width:480px">
+  <h2>일정 추가 <button id="editClose">닫기</button></h2>
+  <p class="hint">이 브라우저에만 저장됨 (localStorage). 편집 모드에서 × 로 삭제.</p>
+  <form class="form" id="addForm">
+    <label>종류</label><select name="kind"><option value="weekly">매주 수업</option><option value="exam">시험</option><option value="quiz">퀴즈</option><option value="deadline">마감</option></select>
+    <label>과목</label><select name="course" id="courseSel"></select>
+    <label data-k="weekly">유형</label><select name="type" data-k="weekly"><option value="lec">LEC</option><option value="dis">DIS</option><option value="lab">LAB</option></select>
+    <label data-k="exam quiz deadline">제목</label><input name="title" data-k="exam quiz deadline" placeholder="예: HW3, Midterm 1">
+    <label data-k="weekly">요일</label><div class="days" data-k="weekly" id="daysBox"></div>
+    <label data-k="exam quiz deadline">날짜</label><input type="date" name="date" data-k="exam quiz deadline">
+    <label>시간</label><div class="row"><input type="time" name="start"><input type="time" name="end" data-k="weekly exam"></div>
+    <label>장소</label><input name="location" placeholder="선택">
+    <div class="actions"><button type="button" id="resetBtn">삭제한 항목 복원</button><button type="submit" class="primary">추가</button></div>
+  </form>
+</div></div>
 
 <script src="data.js"></script>
 <script>
 (function(){
   const S = window.SCHEDULE;
+  // ----- user edits (localStorage) -----
+  const LS = k => { try { return JSON.parse(localStorage.getItem(k)) } catch(e){ return null } };
+  let custom = LS('customItems') || [];          // 사용자가 추가한 항목
+  let removed = new Set(LS('removedKeys') || []); // 삭제된 항목 키
+  const save = () => { localStorage.setItem('customItems', JSON.stringify(custom)); localStorage.setItem('removedKeys', JSON.stringify([...removed])); };
+  const keyOf = (kind,o) => o.id || [kind,o.course,o.title||o.type,o.date||o.from||(o.days||[]).join(''),o.start||o.time||''].join('|');
+  const eff = kind => [...S[kind], ...custom.filter(c=>c.kind===kind)].map(o=>({...o,_key:keyOf(kind,o)})).filter(o=>!removed.has(o._key));
+  let editMode = false;
   const START_H = 8, END_H = 23, PX = 44; // px per hour
   const H = (END_H-START_H)*PX;
   const pad = n => String(n).padStart(2,'0');
@@ -128,10 +166,10 @@
       const c=el('div','cell'+(isToday?' today':'')+(hol?' hol':''));
       const box=el('div','allday'); c.appendChild(box);
       if(hol) box.appendChild(chip('holi', `<b>${hol.label}</b>`));
-      S.ranges.filter(r=>r.from&&ds>=r.from&&ds<=r.to).forEach(r=>box.appendChild(chip('exam',`<b>${S.courses[r.course].name}</b> ${r.title}`,r.course)));
-      S.quizzes.filter(q=>q.date===ds).forEach(q=>box.appendChild(chip('quiz',`<b>${S.courses[q.course].name}</b> ${q.title}${q.start?` <span class="t">${fmt12(q.start)}</span>`:''}`,q.course)));
-      S.deadlines.filter(x=>x.date===ds).sort((a,b)=>mins(a.time)-mins(b.time)).forEach(x=>
-        box.appendChild(chip(x.kind||'hw',`<b>${S.courses[x.course].name}</b> ${x.title} <span class="t">due ${fmt12(x.time)}</span>`,x.course)));
+      eff('ranges').filter(r=>r.from&&ds>=r.from&&ds<=r.to).forEach(r=>box.appendChild(chip('exam',`<b>${S.courses[r.course].name}</b> ${r.title}`,r.course,r._key)));
+      eff('quizzes').filter(q=>q.date===ds).forEach(q=>box.appendChild(chip('quiz',`<b>${S.courses[q.course].name}</b> ${q.title}${q.start?` <span class="t">${fmt12(q.start)}</span>`:''}`,q.course,q._key)));
+      eff('deadlines').filter(x=>x.date===ds).sort((a,b)=>mins(a.time)-mins(b.time)).forEach(x=>
+        box.appendChild(chip(x.kind==='proj'?'proj':'hw',`<b>${S.courses[x.course].name}</b> ${x.title} <span class="t">due ${fmt12(x.time)}</span>`,x.course,x._key)));
       g.appendChild(c);
     });
     // time grid
@@ -145,10 +183,10 @@
       const evs=[];
       const hol=S.holidays.some(h=>h.date===ds);
       const inTerm = ds>=S.semester.start && ds<=S.lectureEnd && !hol;
-      if(inTerm) S.weekly.filter(w=>w.days.includes(d.getDay()))
+      if(inTerm) eff('weekly').filter(w=>w.days.includes(d.getDay()))
         .filter(w=>!S.noClass.some(n=>n.date===ds&&n.course===w.course&&n.type===w.type))
         .forEach(w=>evs.push({...w,title:`${S.courses[w.course].name} ${w.type.toUpperCase()}`}));
-      S.exams.filter(e=>e.date===ds).forEach(e=>evs.push({...e,title:`${S.courses[e.course].name} ${e.title}`,exam:true}));
+      eff('exams').filter(e=>e.date===ds).forEach(e=>evs.push({...e,title:`${S.courses[e.course].name} ${e.title}`,exam:true}));
       layout(evs).forEach(e=>{
         const box=el('div','ev'+(e.exam?' exam':''));
         const top=(mins(e.start)-START_H*60)/60*PX, h=(mins(e.end)-mins(e.start))/60*PX;
@@ -158,13 +196,14 @@
         box.innerHTML=`<b>${e.title}</b><div class="loc">${fmt12(e.start)}–${fmt12(e.end)}${e.location?' · '+e.location:''}</div>`;
         box.title=`${e.title}\n${fmt12(e.start)}–${fmt12(e.end)}${e.location?'\n'+e.location:''}`;
         if(e.exam) box.onclick=()=>openExams(e.course,e.title);
+        box.appendChild(delBtn(e._key));
         col.appendChild(box);
       });
       if(isToday){ const n=new Date(); const m=n.getHours()*60+n.getMinutes(); if(m>=START_H*60&&m<=END_H*60){ const nl=el('div','nowline'); nl.style.top=((m-START_H*60)/60*PX)+'px'; col.appendChild(nl);} }
       g.appendChild(col);
     });
     const pending=S.ranges.filter(r=>!r.from).map(r=>`${S.courses[r.course].name} ${r.title}`);
-    document.getElementById('foot').textContent = '장소는 공지된 것만 표시. ' + (pending.length?'미정: '+pending.join(', ')+'. ':'') + 'data.js 수정하면 반영됨.';
+    document.getElementById('foot').textContent = '장소는 공지된 것만 표시. ' + (pending.length?'미정: '+pending.join(', ')+'. ':'') + 'data.js 수정하면 반영됨. 편집/추가는 이 브라우저에만 저장.';
   }
   // simple overlap layout: assign columns to overlapping events
   function layout(evs){
@@ -177,14 +216,15 @@
     return out;
   }
   function el(t,c){ const x=document.createElement(t); if(c) x.className=c; return x; }
-  function chip(kind,html,course){ const c=el('div','chip '+kind); c.innerHTML=html; if(course&&kind!=='exam') c.style.borderColor=S.courses[course].color; if(kind==='exam'||kind==='quiz') c.onclick=()=>openExams(course,html); return c; }
+  function chip(kind,html,course,key){ const c=el('div','chip '+kind); c.innerHTML=html; if(course&&kind!=='exam') c.style.borderColor=S.courses[course].color; if(kind==='exam'||kind==='quiz') c.onclick=()=>openExams(course,html); if(key) c.appendChild(delBtn(key)); return c; }
+  function delBtn(key){ const x=el('span','del'); x.textContent='×'; x.title='삭제'; x.onclick=ev=>{ ev.stopPropagation(); removed.add(key); custom=custom.filter(c=>c.id!==key); save(); render(); }; return x; }
 
   function openExams(course,label){
     const today=iso(new Date());
     const items=[
-      ...S.exams.map(e=>({...e,kind:'exam',when:`${fmt12(e.start)}–${fmt12(e.end)}`,key:e.date})),
-      ...S.ranges.map(r=>({...r,kind:'exam',date:r.from?(r.from===r.to?r.from:`${r.from} ~ ${r.to}`):'날짜 미정',when:'',key:r.from||'9999'})),
-      ...S.quizzes.map(q=>({...q,kind:'quiz',when:q.start?fmt12(q.start):'',key:q.date})),
+      ...eff('exams').map(e=>({...e,kind:'exam',when:`${fmt12(e.start)}–${fmt12(e.end)}`,key:e.date})),
+      ...eff('ranges').map(r=>({...r,kind:'exam',date:r.from?(r.from===r.to?r.from:`${r.from} ~ ${r.to}`):'날짜 미정',when:'',key:r.from||'9999'})),
+      ...eff('quizzes').map(q=>({...q,kind:'quiz',when:q.start?fmt12(q.start):'',key:q.date})),
     ].sort((a,b)=>a.key.localeCompare(b.key));
     const order=['61A','61B','126','113']; if(course){ order.splice(order.indexOf(course),1); order.unshift(course); }
     const strip=h=>h.replace(/<[^>]+>/g,'');
@@ -201,7 +241,36 @@
   document.getElementById('examsBtn').onclick=()=>openExams(null,'');
   document.getElementById('closeBtn').onclick=closeModal;
   document.getElementById('modal').onclick=e=>{ if(e.target.id==='modal') closeModal(); };
-  document.addEventListener('keydown',e=>{ if(e.key==='Escape') closeModal(); });
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape'){ closeModal(); document.getElementById('editModal').classList.remove('open'); } });
+
+  // ----- edit mode / add form -----
+  const editModal=document.getElementById('editModal'), form=document.getElementById('addForm');
+  document.getElementById('editBtn').onclick=function(){ editMode=!editMode; document.body.classList.toggle('edit',editMode); this.classList.toggle('on',editMode); };
+  document.getElementById('courseSel').innerHTML=Object.entries(S.courses).map(([k,c])=>`<option value="${k}">${c.name}</option>`).join('');
+  document.getElementById('daysBox').innerHTML=[1,2,3,4,5,6,0].map(d=>`<label><input type="checkbox" name="days" value="${d}">${KO[d]}</label>`).join('');
+  function syncForm(){ const k=form.elements.kind.value; form.querySelectorAll('[data-k]').forEach(n=>{ n.style.display=n.dataset.k.split(' ').includes(k)?'':'none'; }); }
+  form.elements.kind.onchange=syncForm; syncForm();
+  document.getElementById('addBtn').onclick=()=>editModal.classList.add('open');
+  document.getElementById('editClose').onclick=()=>editModal.classList.remove('open');
+  editModal.onclick=e=>{ if(e.target.id==='editModal') editModal.classList.remove('open'); };
+  document.getElementById('resetBtn').onclick=()=>{ removed.clear(); save(); render(); editModal.classList.remove('open'); };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const f=form.elements, kind=f.kind.value, id='u'+Date.now();
+    const item={id, course:f.course.value, location:f.location.value.trim()};
+    if(kind==='weekly'){
+      const days=[...form.querySelectorAll('input[name=days]:checked')].map(x=>+x.value);
+      if(!days.length||!f.start.value||!f.end.value) return alert('요일, 시작/종료 시간을 입력하세요');
+      Object.assign(item,{kind:'weekly',type:f.type.value,days,start:f.start.value,end:f.end.value});
+    } else {
+      if(!f.title.value.trim()||!f.date.value) return alert('제목과 날짜를 입력하세요');
+      item.title=f.title.value.trim(); item.date=f.date.value;
+      if(kind==='exam'){ if(!f.start.value||!f.end.value) return alert('시작/종료 시간을 입력하세요'); Object.assign(item,{kind:'exams',start:f.start.value,end:f.end.value}); }
+      if(kind==='quiz'){ Object.assign(item,{kind:'quizzes'}); if(f.start.value) item.start=f.start.value; }
+      if(kind==='deadline'){ Object.assign(item,{kind:'deadlines',time:f.start.value||'23:59'}); }
+    }
+    custom.push(item); save(); render(); form.reset(); syncForm(); editModal.classList.remove('open');
+  };
 
   document.getElementById('prev').onclick=()=>{weekStart.setDate(weekStart.getDate()-7);render();};
   document.getElementById('next').onclick=()=>{weekStart.setDate(weekStart.getDate()+7);render();};

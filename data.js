@@ -30,6 +30,8 @@ window.SCHEDULE = {
     { course: "61A", type: "lec", days: [1,3,5], start: "12:00", end: "12:59", location: "" },
     { course: "113", type: "dis", days: [1,3],   start: "12:00", end: "12:59", location: "" },
     { course: "61B", type: "lec", days: [1,3,5], start: "14:00", end: "14:59", location: "Wheeler 150" },
+    { course: "61B", type: "dis", days: [2],     start: "10:00", end: "10:59", location: "Gateway B1023" },
+    { course: "61B", type: "lab", days: [5],     start: "09:00", end: "10:59", location: "Social Sciences 180" },
     { course: "113", type: "lec", days: [2,4],   start: "14:00", end: "15:29", location: "Undergrad Academic Bldg 100" },
     { course: "126", type: "lec", days: [2,4],   start: "17:00", end: "18:29", location: "Gateway 1210" },
   ],
