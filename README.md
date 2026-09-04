@@ -9,3 +9,8 @@
 
 ## 일정 수정
 `data.js` 만 고치면 됨 (exams / quizzes / deadlines / weekly / holidays).
+
+## Google 캘린더에 넣기
+`node make-ics.js` 로 `schedule.ics` 생성 (data.js 바뀌면 다시 실행).
+Google 캘린더 → 설정 → 가져오기 및 내보내기 → schedule.ics 가져오기.
+같은 UID로 다시 가져오면 중복 없이 갱신됨.
